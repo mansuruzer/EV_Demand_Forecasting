@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoltQueue görüntüleyici</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e6f2eb);--soft:light-dark(#5b6470,#93a89c);--mist:light-dark(#eafaf2,#0d2219);--line:light-dark(#d5e4dc,#21392d);--green:light-dark(#00a862,#2fd189);--amber:light-dark(#d99400,#f2b636);--red:light-dark(#d93025,#ff6b5e);--card:light-dark(#ffffff,#0b1c14)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+.band{padding-block:clamp(18px,3vw,40px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header.band{padding-bottom:10px}
+header h1{font-size:clamp(30px,4.4vw,48px)}
+header p{margin:8px 0 0;color:var(--soft);max-width:70ch}
+.ctl{display:flex;flex-wrap:wrap;gap:14px 26px;align-items:flex-end;margin-top:18px}
+.grp{display:flex;flex-direction:column;gap:6px}
+.grp>span{font-size:13px;color:var(--soft)}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:0 14px;min-height:44px;cursor:pointer;font-size:15px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.rng{display:flex;align-items:center;gap:10px}
+.rng input{width:150px;accent-color:var(--green);min-height:44px}
+.rng b{font-weight:600;min-width:66px;font-variant-numeric:tabular-nums}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+.off{opacity:.35;pointer-events:none}
+.banner{margin-top:16px;padding:12px 16px;border-radius:10px;background:var(--mist);border:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.banner b{font-weight:600}.banner.err{border-color:var(--red)}
+body.drag::after{content:"Exe'nin dışa aktardığı dosyaları buraya bırak";position:fixed;inset:12px;border:3px dashed var(--green);border-radius:16px;background:color-mix(in srgb,var(--bg) 85%,transparent);display:grid;place-items:center;font:600 22px "Space Grotesk",sans-serif;z-index:9}
+</style>
+<header class="band">
+ <div class="wrap">
+  <h1>VoltQueue · şarj istasyonu simülasyonu</h1>
+  <p id="desc">800 V ortak DC bara, 150 kWp PV, 6 soket (4×60 + 2×150 kW). Araçlar gelir, sıraya girer, şarj olur ve ayrılır; şebekeden çekilen güç sınırın altında tutulmaya çalışılır.</p>
+  <div class="ctl">
+   <div class="grp"><span>Gün</span><div class="seg" id="scen">
+    <button data-v="S1" aria-pressed="true">Hafta içi</button><button data-v="S2" aria-pressed="false">Hafta sonu</button><button data-v="S3" aria-pressed="false">Bayram</button></div></div>
+   <div class="grp"><span>Strateji</span><div class="seg" id="strat"></div></div>
+   <label class="grp"><span>Şebeke sınırı</span><span class="rng"><input id="lim" type="range" min="200" max="800" step="10" value="400"><b id="limv"></b></span></label>
+   <label class="grp"><span>PV gücü</span><span class="rng"><input id="pvk" type="range" min="0" max="400" step="10" value="150"><b id="pvkv"></b></span></label>
+   <label class="grp"><span>Talep yoğunluğu</span><span class="rng"><input id="dem" type="range" min="0.5" max="3" step="0.1" value="1"><b id="demv"></b></span></label>
+   <div class="grp"><span id="seedl">Gün örneği</span><button class="btn" id="newday">Yeni gün</button></div>
+   <div class="grp"><span>VoltQueue verisi</span><button class="btn" id="impb">Veri yükle…</button><input id="impf" type="file" multiple accept=".csv,.json" hidden></div>
+  </div>
+  <div id="banner" class="banner" hidden></div>
+ </div>
+</header>
+
+<style>
+.stage{background:var(--mist)}
+.play{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:10px}
+.clock{font-family:"Space Grotesk",sans-serif;font-size:clamp(30px,4vw,44px);font-weight:600;font-variant-numeric:tabular-nums;line-height:1}
+#pp{width:48px;height:48px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);cursor:pointer;font-size:18px}
+#tl{flex:1 1 220px;accent-color:var(--green);min-height:44px}
+#spd{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px}
+.svgw{overflow-x:auto}svg#st{width:100%;height:auto;display:block}@media(max-width:700px){svg#st{width:760px;max-width:none}}
+#st text{fill:var(--ink);font-family:Inter,sans-serif}
+#st .s{fill:var(--soft)}
+.flow{fill:none;stroke-linecap:round;stroke-dasharray:2 14;animation:fl 0.7s linear infinite}
+@keyframes fl{to{stroke-dashoffset:-16}}
+.car{transition:transform .55s ease,opacity .55s ease}
+.car .bd{transition:fill .3s}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--soft);margin-top:6px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+<section class="band stage">
+ <div class="wrap">
+  <div class="play">
+   <button id="pp" aria-label="Oynat / duraklat">❚❚</button>
+   <div class="clock" id="clk">08:00</div>
+   <input id="tl" type="range" min="0" max="287" value="96" aria-label="Zaman">
+   <select id="spd" aria-label="Hız"><option value="10">Yavaş</option><option value="30" selected>Normal</option><option value="75">Hızlı</option><option value="200">Çok hızlı</option></select>
+  </div>
+  <div class="svgw"><svg id="st" viewBox="0 0 1000 600" role="img" aria-label="İstasyon şeması"></svg></div>
+  <div class="legend"><span><i style="background:var(--green)"></i>Tam güç (CC)</span><span><i style="background:var(--amber)"></i>SoC %80 üstü, güç azalıyor (CV)</span><span><i style="background:var(--red)"></i>Strateji gücü kıstı</span><span>Araca dokun/üzerine gel: ayrıntı</span></div>
+ </div>
+</section>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 24px;padding-block:6px 16px;border-bottom:1px solid var(--line)}
+.kpis div{display:flex;flex-direction:column}
+.kpis span{font-size:13px;color:var(--soft)}
+.kpis b{font-family:"Space Grotesk",sans-serif;font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15}
+.kpis b.bad{color:var(--red)}
+svg#ch{width:100%;height:260px;display:block;margin-top:14px}
+#ch text{fill:var(--soft);font:12px Inter,sans-serif}
+</style>
+<section class="band">
+ <div class="wrap">
+  <div class="kpis" id="kpis"></div>
+  <svg id="ch" aria-label="Güç grafiği"></svg>
+ </div>
+</section>
+
+<style>
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px 40px;margin-top:14px}
+.cmp h3{font-size:15px;font-weight:600;margin:0 0 8px}
+.row{display:grid;grid-template-columns:92px minmax(0,1fr) 64px;gap:10px;align-items:center;min-height:32px;cursor:pointer;border-radius:6px}
+.row:hover{background:var(--mist)}
+.row .bar{height:14px;background:var(--line);border-radius:3px;position:relative}
+.row .bar i{position:absolute;inset:0 auto 0 0;background:var(--soft);border-radius:3px}
+.row.on .bar i{background:var(--green)}
+.row.on{font-weight:600}
+.row em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-size:15px}
+.sec h2{font-size:clamp(24px,3vw,32px)}
+.sec p{color:var(--soft);margin:6px 0 0;max-width:75ch}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px 36px;margin-top:10px}
+.how b{display:block;font-weight:600}
+.how p{margin:2px 0 0}
+</style>
+<section class="band sec" style="border-top:1px solid var(--line)">
+ <div class="wrap">
+  <h2 id="cmpt">Aynı gün, dört strateji</h2>
+  <p id="cmps">Hepsi aynı araçları ve aynı güneşi görür. Bir satıra tıklarsan animasyon o stratejiye geçer.</p>
+  <div class="cmp" id="cmp"></div>
+ </div>
+</section>
+
+<section class="band sec" style="background:var(--mist)">
+ <div class="wrap">
+  <h2>Stratejiler ne yapıyor?</h2>
+  <div class="how">
+   <div><b>Kontrolsüz</b><p>Her araç alabildiği en yüksek güçte şarj olur. Sınır aşılabilir.</p></div>
+   <div><b>DLM</b><p>Toplam güç sınırı aşacaksa tüm araçlar aynı oranda kısılır. Öncelikli DLM gücü sırayla dağıtır (yalnızca exe verisinde).</p></div>
+   <div><b>MPC-0</b><p>1 saat ileriye bakar, şebeke gücünü düşük tutmaya çalışır (ω1, ω2, ω3). Ön çalışmadaki sürüm: kuyruğu görmez.</p></div>
+   <div><b>MPC</b><p>Aynısı, artı kuyrukta bekleyen ve gelmesi beklenen araçların enerjisi (ω4 terimi). Kuyruk büyüdükçe daha hızlı şarj eder.</p></div>
+  </div>
+  <p style="margin-top:16px;font-size:13px">Model: önerideki Denk. 10 (CC-CV), 11–15 (MPC), Δt = 5 dk, Np = 12. PV sentetik açık gök profili; araç gelişleri rastgele (NHPP). Ağırlıklar ω1 = 1, ω2 = 10, ω3 = 0,05, ω4 = 1.</p>
+ </div>
+</section>
+
+<script>
+{
+/* ======================= MODEL ======================= */
+const DEF = { DT: 5 / 60, N: 288, SOCK: [60, 60, 60, 60, 150, 150] }, NP = 12;
+let DT = DEF.DT, N = DEF.N, SOCK = DEF.SOCK.slice(), M = SOCK.length;
+const EA = 0.975, EB = 0.98, EC = 0.95, EM = 0.98, ALPHA = 12, TH = 0.8, TOL = 0.005;
+const W = { w1: 1, w2: 10, w3: 0.05, w4: 1, pref: 150, eref: 300 };
+const SNAME = { unc: "Kontrolsüz", dlm: "DLM", dlmp: "Öncelikli DLM", mpc0: "MPC-0", mpc: "MPC" };
+const SIMSTR = ["unc", "dlm", "mpc0", "mpc"].map(s => [s, SNAME[s]]);
+let STR = SIMSTR.slice();
+
+function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function normal(r) { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }
+const g = (h, mu, s) => Math.exp(-0.5 * ((h - mu) / s) ** 2);
+const clip = (x, a, b) => Math.max(a, Math.min(b, x));
+function smooth(r, n, win) {
+  const e = Array.from({ length: n + 2 * win }, () => normal(r)), o = new Array(n);
+  for (let k = 0; k < n; k++) { let s = 0; for (let j = 0; j < win; j++) s += e[k + j + Math.floor(win / 2)]; o[k] = s / win; }
+  const m = o.reduce((a, b) => a + b, 0) / n, sd = Math.sqrt(o.reduce((a, b) => a + (b - m) ** 2, 0) / n) || 1;
+  return o.map(x => x / sd);
+}
+function rate(sc, h, dem) {
+  let l = sc === "S2" ? 0.6 + 5 * g(h, 14, 2.6) : 0.6 + 4 * g(h, 9, 0.9) + 4.5 * g(h, 19, 1.3) + 1.2 * g(h, 13.5, 1.5);
+  if (sc === "S3") l *= 2.3;
+  if (h < 6) l *= 0.35;
+  return l * dem;
+}
+function scenario(c) {
+  const T = Array.from({ length: N }, (_, k) => k * DT);
+  const r1 = rng(c.seed + 100), r2 = rng(c.seed + 1), r3 = rng(c.seed + 200);
+  const pv = T.map(h => {
+    const x = clip((h - 5.6) / 14.8, 0, 1), G = (h < 5.6 || h > 20.4) ? 0 : 900 * Math.sin(Math.PI * x) ** 1.25;
+    const Ta = 24 + 7 * Math.sin(Math.PI * (h - 9) / 12), Tc = Ta + 25 / 800 * G;
+    return Math.max(0, EM * c.pv * G / 1000 * (1 - 0.0038 * (Tc - 25)));
+  });
+  const pmax = Math.max(...pv), e = smooth(r1, N, 6);
+  const pvh = pv.map((p, k) => p > 0 ? Math.max(0, p + 0.08 * pmax * e[k]) : 0);
+  const lam = T.map(h => rate(c.scen, h, c.dem)), el = smooth(r3, N, 12);
+  const lamh = lam.map((l, k) => Math.max(0, l * (1 + 0.1 * el[k])));
+  const lmax = Math.max(...lam), evs = [];
+  const cls = [50, 100, 150, 200], pr = [0.15, 0.35, 0.30, 0.20];
+  let t = 0;
+  while (true) {
+    t += -Math.log(1 - r2()) / lmax;
+    if (t >= 24) break;
+    if (t > 22.5) continue;
+    if (r2() < rate(c.scen, t, c.dem) / lmax) {
+      const [mu, sd] = c.scen === "S3" ? [0.15, 0.05] : [0.28, 0.10];
+      const tgt = 0.9, soc = clip(mu + sd * normal(r2), 0.03, tgt - 0.05);
+      let u = r2(), i = 0; while (i < 3 && u > pr[i]) { u -= pr[i]; i++; }
+      evs.push({ id: evs.length + 1, t, cap: 55 + 40 * r2(), soc, tgt, pveh: cls[i] });
+    }
+  }
+  const epa = evs.length ? evs.reduce((a, v) => a + v.cap * (v.tgt - v.soc), 0) / evs.length : 40;
+  return { T, pv, pvh, lam, lamh, evs, epa, c, ev: id => evs[id - 1] };
+}
+const pbms = (soc, pn) => soc < TH ? pn : pn * Math.exp(-ALPHA * (soc - TH));
+function idealMin(soc, tgt, cap, pn) {
+  let t = 0;
+  for (let i = 0; i < 2000 && soc < tgt - TOL; i++) { const u = Math.min(pbms(soc, pn), (tgt - soc) * cap / (EC * DT)); soc += EC * DT * u / cap; t += DT; }
+  return t * 60;
+}
+
+/* MPC: hızlandırılmış izdüşümlü gradyan (FISTA), kısıt: 0 ≤ P ≤ U, Σ_i P ≤ C_j */
+function projCol(z, off, U, C) {
+  let s = 0;
+  for (let i = 0; i < M; i++) { z[off + i] = clip(z[off + i], 0, U[off + i]); s += z[off + i]; }
+  if (s <= C) return;
+  if (C <= 0) { for (let i = 0; i < M; i++) z[off + i] = 0; return; }
+  let lo = 0, hi = 0;
+  for (let i = 0; i < M; i++) hi = Math.max(hi, z[off + i]);
+  for (let it = 0; it < 40; it++) {
+    const l = (lo + hi) / 2; let t = 0;
+    for (let i = 0; i < M; i++) t += Math.max(0, z[off + i] - l);
+    if (t > C) lo = l; else hi = l;
+  }
+  for (let i = 0; i < M; i++) z[off + i] = Math.max(0, z[off + i] - hi);
+}
+function mpcSolve(U, B, prev, C, pvh, a, lim, w4) {
+  const n = M * NP, x = Float64Array.from(U), y = Float64Array.from(U), gr = new Float64Array(n), z = new Float64Array(n);
+  const k1 = 1 / (EB * EA), pr2 = W.pref ** 2, er2 = W.eref ** 2, c = EC * DT;
+  let bmax = 0; for (let i = 0; i < n; i++) bmax = Math.max(bmax, B[i]);
+  const L = 2 * W.w1 * M * k1 * k1 / lim ** 2 + 2 * W.w2 * bmax / pr2 + 8 * W.w3 / pr2 + 2 * w4 * c * c * M * NP * (NP + 1) / 2 / er2 + 1e-9;
+  for (let j = 0; j < NP; j++) projCol(x, j * M, U, C[j]);
+  y.set(x);
+  let tk = 1;
+  const R = new Float64Array(NP);
+  for (let it = 0; it < 180; it++) {
+    gr.fill(0);
+    let S = 0;
+    for (let j = 0; j < NP; j++) {
+      let s = 0; for (let i = 0; i < M; i++) s += y[j * M + i];
+      const h = Math.max(0, s * k1 - pvh[j] / EA), gh = 2 * W.w1 * h / lim ** 2 * k1;
+      S += s; R[j] = w4 > 0 ? -2 * w4 * (a[j] - c * S) * c / er2 : 0;
+      for (let i = 0; i < M; i++) {
+        const q = j * M + i, d = y[q] - (j ? y[q - M] : prev[i]);
+        gr[q] += gh - 2 * W.w2 * B[q] * (U[q] - y[q]) / pr2 + 2 * W.w3 * d / pr2;
+        if (j) gr[q - M] -= 2 * W.w3 * d / pr2;
+      }
+    }
+    let acc = 0;
+    for (let j = NP - 1; j >= 0; j--) { acc += R[j]; for (let i = 0; i < M; i++) gr[j * M + i] += acc; }
+    for (let q = 0; q < n; q++) z[q] = y[q] - gr[q] / L;
+    for (let j = 0; j < NP; j++) projCol(z, j * M, U, C[j]);
+    const tn = (1 + Math.sqrt(1 + 4 * tk * tk)) / 2, m = (tk - 1) / tn;
+    for (let q = 0; q < n; q++) { y[q] = z[q] + m * (z[q] - x[q]); x[q] = z[q]; }
+    tk = tn;
+  }
+  return x;
+}
+
+function simulate(S, strat) {
+  const lim = S.c.lim, frames = [], recs = {}, queue = [], sock = new Array(M).fill(null);
+  const soc = new Float64Array(M), cap = new Float64Array(M).fill(1), pn = new Float64Array(M), tgt = new Float64Array(M), prev = new Float64Array(M);
+  let ai = 0;
+  for (let k = 0; k < N; k++) {
+    const tk = S.T[k];
+    while (ai < S.evs.length && S.evs[ai].t <= tk) { const e = S.evs[ai++]; queue.push(e); recs[e.id] = { e, start: null, end: null, sock: null }; }
+    for (const e of queue.slice()) {
+      const free = []; for (let i = 0; i < M; i++) if (!sock[i]) free.push(i);
+      if (!free.length) break;
+      const i = e.pveh > 60 ? free.sort((a, b) => SOCK[b] - SOCK[a])[0] : free.sort((a, b) => SOCK[a] - SOCK[b])[0];
+      sock[i] = e; soc[i] = e.soc; cap[i] = e.cap; tgt[i] = e.tgt; pn[i] = Math.min(SOCK[i], e.pveh); prev[i] = 0;
+      recs[e.id].start = tk; recs[e.id].sock = i;
+      queue.splice(queue.indexOf(e), 1);
+    }
+    const ub = new Float64Array(M);
+    for (let i = 0; i < M; i++) if (sock[i]) ub[i] = Math.min(pbms(soc[i], pn[i]), Math.max(0, tgt[i] - soc[i]) * cap[i] / (EC * DT));
+    const pvk = S.pv[k], allowed = (lim * EA + pvk) * EB;
+    let P = Float64Array.from(ub);
+    const sum = a => a.reduce((x, y) => x + y, 0);
+    if (strat === "dlm") { const s = sum(P); if (s > allowed) P = P.map(p => p * Math.max(0, allowed) / s); }
+    else if (strat === "mpc0" || strat === "mpc") {
+      const U = new Float64Array(M * NP), B = new Float64Array(M * NP), s = Float64Array.from(soc), C = [], ph = [], a = [];
+      let E0 = 0; for (let i = 0; i < M; i++) if (sock[i]) E0 += Math.max(0, tgt[i] - soc[i]) * cap[i];
+      for (const e of queue) E0 += Math.max(0, e.tgt - e.soc) * e.cap;
+      let acc = E0;
+      for (let j = 0; j < NP; j++) {
+        const kk = Math.min(k + j, N - 1);
+        for (let i = 0; i < M; i++) if (sock[i]) {
+          const u = Math.min(pbms(s[i], pn[i]), Math.max(0, tgt[i] - s[i]) * cap[i] / (EC * DT));
+          U[j * M + i] = u; B[j * M + i] = 1 - s[i]; s[i] = Math.min(1, s[i] + EC * DT * u / cap[i]);
+        }
+        ph.push(j ? S.pvh[kk] : pvk);
+        C.push((lim * EA + ph[j]) * EB);
+        acc += S.lamh[kk] * DT * S.epa; a.push(acc);
+      }
+      const x = mpcSolve(U, B, prev, C, ph, a, lim, strat === "mpc" ? W.w4 : 0);
+      for (let i = 0; i < M; i++) P[i] = clip(x[i], 0, ub[i]);
+      const s2 = sum(P); if (s2 > allowed) P = P.map(p => p * Math.max(0, allowed) / s2);
+    }
+    const net = sum(P) / EB - pvk, grid = net >= 0 ? net / EA : net * EA;
+    const fr = { grid, pv: pvk, pev: sum(P), q: queue.map(e => e.id), s: [] };
+    for (let i = 0; i < M; i++) {
+      if (!sock[i]) { fr.s.push(null); continue; }
+      soc[i] = Math.min(1, soc[i] + EC * DT * P[i] / cap[i]);
+      fr.s.push({ id: sock[i].id, soc: soc[i], p: P[i], ub: ub[i], cv: soc[i] >= TH });
+      prev[i] = P[i];
+      if (soc[i] >= tgt[i] - TOL) { recs[sock[i].id].end = tk + DT; sock[i] = null; }
+    }
+    frames.push(fr);
+  }
+  // ölçütler
+  const R = Object.values(recs), started = R.filter(r => r.start !== null), done = R.filter(r => r.end !== null);
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const imp = frames.map(f => Math.max(0, f.grid));
+  const pvE = S.pv.reduce((a, b) => a + b, 0) * DT, exp = frames.reduce((a, f) => a + Math.max(0, -f.grid) / EA, 0) * DT;
+  const kpi = {
+    peak: Math.max(...imp), over: frames.filter(f => f.grid > lim + 1e-6).length * 5,
+    wait: mean(started.map(r => (r.start - r.e.t) * 60)),
+    extra: mean(done.map(r => (r.end - r.start) * 60 - idealMin(r.e.soc, r.e.tgt, r.e.cap, Math.min(SOCK[r.sock], r.e.pveh)))),
+    done: done.length, n: R.length, scr: pvE > 0 ? 100 * (pvE - exp) / pvE : 0,
+    eGrid: imp.reduce((a, b) => a + b, 0) * DT
+  };
+  return { frames, recs, kpi };
+}
+/*ENDSIM*/
+
+/* ======================= ARAYÜZ ======================= */
+const $ = id => document.getElementById(id);
+const cfg = { scen: "S1", lim: 400, pv: 150, dem: 1, seed: 7 };
+let strat = "mpc", S = null, RES = {}, t = 96, playing = !matchMedia("(prefers-reduced-motion:reduce)").matches, spd = 30, last = 0, mode = "sim";
+const fmt = (x, d = 0) => (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d).replace(".", ",");
+const hhmm = k => { const m = Math.round(k * DT * 60), d = Math.floor(m / 1440), hm = String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); return N * DT > 24.01 ? `G${d + 1} ${hm}` : hm; };
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function recompute() {
+  S = scenario(cfg);
+  RES = {};
+  for (const [s] of STR) RES[s] = simulate(S, s);
+  $("seedl").textContent = `Gün örneği #${cfg.seed - 6} · ${S.evs.length} araç`;
+  refresh();
+}
+function refresh() {
+  $("tl").max = N - 1;
+  if (!RES[strat]) strat = STR[STR.length - 1][0];
+  $("strat").innerHTML = STR.map(([v, n]) => `<button data-v="${v}" aria-pressed="${v === strat}">${n}</button>`).join("");
+  drawCmp(); drawChart(); render(true);
+}
+
+/* ---- istasyon SVG ---- */
+const svg = $("st"), NS = "http://www.w3.org/2000/svg";
+const ROWY = i => 48 + i * 70, CARX = 520;
+let QY = 552, BUS = "800 V DC bara";
+const carPath = '<path class="bd" d="M4 26 Q4 17 14 15 L30 13 Q38 3 52 3 L78 3 Q88 3 96 13 L106 15 Q114 17 114 26 L114 30 L4 30 Z"/><path d="M36 13 Q42 6 52 6 L62 6 L62 13 Z M66 6 L77 6 Q85 6 91 13 L66 13 Z" fill="rgba(255,255,255,.78)"/><circle cx="28" cy="31" r="7.5" fill="#1d2320"/><circle cx="28" cy="31" r="3" fill="#9aa7a0"/><circle cx="90" cy="31" r="7.5" fill="#1d2320"/><circle cx="90" cy="31" r="3" fill="#9aa7a0"/>';
+const CARC = { 50: "#7d8a84", 100: "#3b6fb6", 150: "#1c8a5a", 200: "#2b2f36" };
+function buildStatic() {
+  const rowsEnd = 48 + M * 70;
+  QY = Math.max(rowsEnd + 84, 552);
+  svg.setAttribute("viewBox", `0 0 1000 ${QY + 48}`);
+  for (const el of cars.values()) el.remove();
+  cars.clear();
+  let h = `
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset="1" stop-color="#fff6d8"/></linearGradient>
+  <linearGradient id="pan" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2d5fa8"/><stop offset="1" stop-color="#173a70"/></linearGradient></defs>
+  <g id="sun"><circle cx="70" cy="58" r="26" fill="#f7b500"/><circle cx="70" cy="58" r="36" fill="#f7b500" opacity=".18"/></g>
+  <g transform="translate(36 92)"><path d="M0 70 L40 0 L190 0 L150 70 Z" fill="url(#pan)"/>
+   ${[1, 2, 3].map(i => `<path d="M${i * 37.5} 70 L${40 + i * 37.5} 0" stroke="#8fb3e6" stroke-width="1.3"/>`).join("")}
+   <path d="M20 35 L170 35" stroke="#8fb3e6" stroke-width="1.3"/>
+   <path d="M95 70 L95 96 M70 96 L120 96" stroke="#59625e" stroke-width="5"/></g>
+  <text x="36" y="222" font-size="15" font-weight="600">Güneş paneli</text>
+  <text id="pvt" x="36" y="242" font-size="22" font-weight="600"></text>
+  <g transform="translate(70 330)" stroke="#59625e" stroke-width="4" fill="none">
+   <path d="M30 150 L52 0 L74 150 M37 100 L67 100 M42 60 L62 60 M24 24 L80 24 M30 46 L74 46"/></g>
+  <rect x="168" y="400" width="62" height="70" rx="6" fill="#59625e"/><rect x="176" y="390" width="46" height="12" rx="3" fill="#7d8783"/>
+  <text x="199" y="442" text-anchor="middle" font-size="12" fill="#fff" style="fill:#fff">TRAFO</text>
+  <text x="36" y="306" font-size="15" font-weight="600">Şebeke</text>
+  <text id="grt" x="36" y="328" font-size="22" font-weight="600"></text>
+  <text id="glt" x="36" y="500" font-size="13" class="s"></text>
+  <path id="fpv" class="flow" d="M226 160 L380 160"/>
+  <path id="fgr" class="flow" d="M230 430 L380 430"/>
+  <rect x="380" y="34" width="16" height="${Math.max(430, rowsEnd - 38)}" rx="5" fill="var(--ink)"/>
+  <text x="388" y="${Math.max(490, rowsEnd + 22)}" text-anchor="middle" font-size="13" class="s">${BUS}</text>`;
+  for (let i = 0; i < M; i++) {
+    const y = ROWY(i);
+    h += `<path id="fs${i}" class="flow" d="M398 ${y + 22} L452 ${y + 22}"/>
+    <rect x="452" y="${y}" width="30" height="46" rx="5" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>
+    <rect id="led${i}" x="460" y="${y + 8}" width="14" height="8" rx="2" fill="var(--line)"/>
+    <text x="467" y="${y + 38}" text-anchor="middle" font-size="11" font-weight="600">S${i + 1}</text>
+    <text x="467" y="${y + 60}" text-anchor="middle" font-size="11" class="s">${SOCK[i]} kW</text>
+    <path id="cb${i}" d="M482 ${y + 30} Q505 ${y + 44} 528 ${y + 36}" fill="none" stroke="var(--soft)" stroke-width="2.5" opacity="0"/>
+    <rect x="660" y="${y + 12}" width="210" height="18" rx="4" fill="var(--card)" stroke="var(--line)"/>
+    <rect id="sb${i}" x="660" y="${y + 12}" width="0" height="18" rx="4" fill="var(--green)"/>
+    <line id="tg${i}" x1="0" x2="0" y1="${y + 8}" y2="${y + 34}" stroke="var(--ink)" stroke-width="2" opacity="0"/>
+    <text id="st${i}" x="660" y="${y + 48}" font-size="13" class="s"></text>
+    <text id="pw${i}" x="990" y="${y + 27}" text-anchor="end" font-size="20" font-weight="600"></text>`;
+  }
+  h += `<line x1="20" x2="980" y1="${QY + 36}" y2="${QY + 36}" stroke="var(--line)" stroke-width="2"/>
+  <text x="20" y="${QY - 14}" font-size="15" font-weight="600">Kuyruk</text>
+  <text id="qt" x="90" y="${QY - 14}" font-size="15" class="s"></text>
+  <g id="cars"></g>`;
+  svg.innerHTML = h;
+}
+const cars = new Map();
+function carEl(id) {
+  let el = cars.get(id);
+  if (el) return el;
+  const e = S.ev(id);
+  el = document.createElementNS(NS, "g");
+  el.setAttribute("class", "car");
+  el.innerHTML = carPath + `<title></title>`;
+  el.querySelector(".bd").setAttribute("fill", CARC[e.pveh] || "#5d6b8a");
+  el.style.transform = `translate(-140px, ${QY}px)`;
+  $("cars").appendChild(el);
+  el.getBoundingClientRect();
+  cars.set(id, el);
+  return el;
+}
+function flow(el, p, col, scale = 8) {
+  const w = p <= 0.5 ? 0 : 3 + Math.min(12, p / 40);
+  el.setAttribute("stroke", col);
+  el.setAttribute("stroke-width", w);
+  el.style.opacity = w ? 1 : 0;
+  el.style.animationDuration = (p > 0 ? Math.max(0.25, 2.2 - p / 200) : 1) + "s";
+  el.style.animationDirection = p < 0 ? "reverse" : "normal";
+}
+function render(force) {
+  if (!S) return;
+  const k = Math.min(N - 1, Math.floor(t)), r = RES[strat], f = r.frames[k], green = css("--green"), amber = css("--amber"), red = css("--red"), ink = css("--ink");
+  $("clk").textContent = hhmm(k);
+  $("tl").value = k;
+  $("pvt").textContent = `${fmt(f.pv)} kW`;
+  $("grt").textContent = f.grid >= 0 ? `${fmt(f.grid)} kW` : `−${fmt(-f.grid)} kW (veriliyor)`;
+  $("grt").style.fill = f.grid > cfg.lim + 1e-6 ? red : "";
+  $("glt").textContent = `sınır ${cfg.lim} kW`;
+  const sunUp = f.pv > 0.5;
+  $("sun").style.opacity = sunUp ? 1 : 0.15;
+  flow($("fpv"), f.pv, amber);
+  flow($("fgr"), f.grid, f.grid > cfg.lim + 1e-6 ? red : ink);
+  const present = new Set();
+  for (let i = 0; i < M; i++) {
+    const s = f.s[i], y = ROWY(i);
+    const col = s ? (s.p < 0.95 * s.ub - 0.5 ? red : s.cv ? amber : green) : null;
+    flow($("fs" + i), s ? s.p : 0, col || green);
+    $("led" + i).setAttribute("fill", col || css("--line"));
+    $("cb" + i).setAttribute("opacity", s ? 1 : 0);
+    if (s) {
+      const e = S.ev(s.id), el = carEl(s.id), rc = r.recs[s.id];
+      present.add(s.id);
+      el.style.transform = `translate(${CARX}px, ${y + 4}px)`;
+      $("sb" + i).setAttribute("width", 210 * s.soc);
+      $("sb" + i).setAttribute("fill", col);
+      $("tg" + i).setAttribute("x1", 660 + 210 * e.tgt); $("tg" + i).setAttribute("x2", 660 + 210 * e.tgt); $("tg" + i).setAttribute("opacity", 1);
+      $("st" + i).textContent = `%${fmt(100 * s.soc)} → %${fmt(100 * e.tgt)} · ${fmt(e.cap)} kWh · araç ${e.pveh} kW`;
+      $("pw" + i).textContent = `${fmt(s.p)} kW`;
+      $("pw" + i).style.fill = col;
+      el.querySelector("title").textContent = `Araç ${e.id} · geliş ${hhmm(e.t / DT)} · bekleme ${fmt((rc.start - e.t) * 60)} dk · SoC %${fmt(100 * s.soc)} · ${fmt(s.p)} kW`;
+    } else {
+      $("sb" + i).setAttribute("width", 0); $("tg" + i).setAttribute("opacity", 0);
+      $("st" + i).textContent = "boş"; $("pw" + i).textContent = "";
+    }
+  }
+  const qn = f.q.length, show = f.q.slice(0, 7);
+  show.forEach((id, j) => { const el = carEl(id); present.add(id); el.style.transform = `translate(${20 + j * 128}px, ${QY}px)`; const e = S.ev(id); el.querySelector("title").textContent = `Araç ${id} · geliş ${hhmm(e.t / DT)} · bekliyor ${fmt((k * DT - e.t) * 60)} dk · SoC %${fmt(100 * e.soc)}`; });
+  $("qt").textContent = qn ? `${qn} araç bekliyor${qn > 7 ? ` (+${qn - 7} görünmüyor)` : ""}` : "boş";
+  for (const [id, el] of cars) if (!present.has(id)) {
+    cars.delete(id);
+    if (force) { el.remove(); continue; }
+    const tr = el.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\)/);
+    el.style.transform = `translate(1040px, ${tr ? tr[2] : QY}px)`; el.style.opacity = 0;
+    setTimeout(() => el.remove(), 600);
+  }
+  drawKpi(k); drawHead(k);
+}
+
+/* ---- KPI ---- */
+function drawKpi(k) {
+  const r = RES[strat], fr = r.frames.slice(0, k + 1), lim = cfg.lim;
+  const peak = Math.max(0, ...fr.map(f => f.grid)), over = fr.filter(f => f.grid > lim + 1e-6).length * 5;
+  const st = Object.values(r.recs).filter(x => x.start !== null && x.start <= k * DT);
+  const wait = st.length ? st.reduce((a, x) => a + (x.start - x.e.t) * 60, 0) / st.length : 0;
+  const done = Object.values(r.recs).filter(x => x.end !== null && x.end <= (k + 1) * DT + 1e-9).length;
+  const arr = S.evs.filter(e => e.t <= k * DT + 1e-9).length;
+  $("kpis").innerHTML = [
+    ["Şimdiye kadar tepe güç", `${fmt(peak)} kW`, peak > lim + 1e-6],
+    ["Sınır aşımı", `${over} dk`, over > 0],
+    ["Ort. bekleme", `${fmt(wait, 1)} dk`, wait > 15],
+    ["Tamamlanan / gelen", `${done} / ${arr}`, false],
+    ["Şu an kuyruk", `${r.frames[k].q.length} araç`, r.frames[k].q.length > 3]
+  ].map(([l, v, b]) => `<div><span>${l}</span><b class="${b ? "bad" : ""}">${v}</b></div>`).join("");
+}
+
+/* ---- grafik ---- */
+const ch = $("ch");
+function drawChart() {
+  if (!S) return;
+  const W0 = ch.clientWidth || 800, H = 260, ml = 44, mr = 12, mt = 14, mb = 26, w = W0 - ml - mr, h = H - mt - mb;
+  const fr = RES[strat].frames, lim = cfg.lim;
+  const ymax = Math.max(lim * 1.15, ...Object.values(RES).map(r => Math.max(...r.frames.map(f => f.grid)))) , ymin = Math.min(0, ...fr.map(f => f.grid));
+  const X = k => ml + w * k / N, Y = v => mt + h * (1 - (v - ymin) / (ymax - ymin));
+  const line = (arr, step = true) => arr.map((v, k) => `${k ? "L" : "M"}${X(k).toFixed(1)} ${Y(v).toFixed(1)}${step ? ` L${X(k + 1).toFixed(1)} ${Y(v).toFixed(1)}` : ""}`).join("");
+  const ticks = [];
+  const st = ymax > 600 ? 200 : 100;
+  for (let v = Math.ceil(ymin / st) * st; v <= ymax; v += st) ticks.push(`<line x1="${ml}" x2="${ml + w}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`);
+  const TH_ = N * DT, hs = TH_ <= 24.01 ? 3 : TH_ <= 72 ? 12 : 24;
+  for (let hh = 0; hh <= TH_ + 1e-9; hh += hs) ticks.push(`<text x="${X(hh / DT)}" y="${H - 6}" text-anchor="middle">${TH_ <= 24.01 ? String(hh).padStart(2, "0") + ":00" : (hh % 24 ? `G${Math.floor(hh / 24) + 1} ${hh % 24}:00` : `G${hh / 24 + 1}`)}</text>`);
+  const unc = RES.unc ? RES.unc.frames.map(f => f.grid) : null;
+  ch.setAttribute("viewBox", `0 0 ${W0} ${H}`);
+  ch.innerHTML = ticks.join("") +
+    `<path d="${line(S.pv, false)} L${X(N - 1)} ${Y(0)} L${X(0)} ${Y(0)} Z" fill="var(--amber)" opacity=".18"/>` +
+    (strat !== "unc" && unc ? `<path d="${line(unc)}" fill="none" stroke="var(--soft)" stroke-width="1" opacity=".6"/>` : "") +
+    `<path id="chd" d="${line(fr.map(f => f.grid))}" fill="none" stroke="var(--ink)" stroke-width="2"/>` +
+    `<line x1="${ml}" x2="${ml + w}" y1="${Y(lim)}" y2="${Y(lim)}" stroke="var(--red)" stroke-dasharray="6 4" stroke-width="1.5"/>` +
+    `<text x="${ml + w}" y="${Y(lim) - 6}" text-anchor="end" style="fill:var(--red)">sınır ${lim} kW</text>` +
+    `<text x="${ml + 6}" y="${mt + 10}">Şebeke gücü (${STR.find(s => s[0] === strat)[1]})${strat !== "unc" && unc ? " · ince gri: kontrolsüz" : ""} · sarı alan: PV</text>` +
+    `<rect id="mask" x="0" y="${mt}" width="0" height="${h}" fill="var(--bg)" opacity=".55"/>` +
+    `<line id="ph" y1="${mt}" y2="${mt + h}" stroke="var(--green)" stroke-width="2"/>`;
+  ch._X = X; ch._w = ml + w;
+  drawHead(Math.floor(t));
+}
+function drawHead(k) {
+  if (!ch._X) return;
+  const x = ch._X(k + 1);
+  const ph = $("ph"), mk = $("mask");
+  if (ph) { ph.setAttribute("x1", x); ph.setAttribute("x2", x); }
+  if (mk) { mk.setAttribute("x", x); mk.setAttribute("width", Math.max(0, ch._w - x)); }
+}
+const chro = new ResizeObserver(() => drawChart());
+chro.observe(ch);
+
+/* ---- karşılaştırma ---- */
+function drawCmp() {
+  const items = [["peak", "Tepe şebeke gücü", "kW", 0], ["over", "Sınır aşımı", "dk", 0], ["wait", "Ort. bekleme", "dk", 1], ["extra", "Ort. ek şarj süresi", "dk", 1]];
+  $("cmps").textContent = `Hepsi aynı ${S.evs.length} aracı ve aynı güneşi görür. Bir satıra tıklarsan animasyon o stratejiye geçer.` + (mode === "data" ? " Veri: exe çıktısı." : "");
+  $("cmp").innerHTML = items.map(([key, lab, u, d]) => {
+    const mx = Math.max(1e-9, ...STR.map(([s]) => RES[s].kpi[key]));
+    return `<div><h3>${lab} <span style="color:var(--soft);font-weight:400">(${u})</span></h3>` + STR.map(([s, n]) =>
+      `<div class="row ${s === strat ? "on" : ""}" data-s="${s}" role="button" tabindex="0"><span>${n}</span><span class="bar"><i style="width:${(100 * RES[s].kpi[key] / mx).toFixed(1)}%"></i></span><em>${fmt(RES[s].kpi[key], d)}</em></div>`).join("") + `</div>`;
+  }).join("") + `<div><h3>Tamamlanan şarj</h3>` + STR.map(([s, n]) => `<div class="row ${s === strat ? "on" : ""}" data-s="${s}" role="button" tabindex="0"><span>${n}</span><span class="bar"><i style="width:${(100 * RES[s].kpi.done / Math.max(1, RES[s].kpi.n)).toFixed(1)}%"></i></span><em>${RES[s].kpi.done}/${RES[s].kpi.n}</em></div>`).join("") + `</div>`;
+}
+
+/* ---- kontroller ---- */
+function seg(id, cb) {
+  $(id).addEventListener("click", ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    for (const x of $(id).querySelectorAll("button")) x.setAttribute("aria-pressed", x === b);
+    cb(b.dataset.v);
+  });
+}
+function setStrat(s) {
+  if (!RES[s]) return;
+  strat = s;
+  for (const x of $("strat").querySelectorAll("button")) x.setAttribute("aria-pressed", x.dataset.v === s);
+  drawCmp(); drawChart(); render(true);
+}
+seg("scen", v => { if (mode === "sim") { cfg.scen = v; recompute(); } });
+seg("strat", v => setStrat(v));
+$("cmp").addEventListener("click", ev => { const r = ev.target.closest(".row"); if (r) setStrat(r.dataset.s); });
+/* ---- exe verisi içe aktarma ---- */
+function parseCSV(txt) {
+  const lines = txt.replace(/^﻿/, "").split(/\r?\n/).filter(l => l.trim());
+  const hdr = lines[0].split(";").map(h => h.trim());
+  return lines.slice(1).map(l => {
+    const c = l.split(";"), o = {};
+    hdr.forEach((h, i) => { const v = (c[i] ?? "").trim(), n = Number(v.replace(",", ".")); o[h] = v === "" ? NaN : (isNaN(n) ? v : n); });
+    return o;
+  });
+}
+const num = (x, d) => Number.isFinite(x) ? x : d;
+async function importFiles(list) {
+  const items = await Promise.all([...list].map(async f => ({ name: f.name, text: await f.text() })));
+  importTexts(items);
+}
+function importTexts(items) {
+  const ts = {}, vs = {};
+  let P = {};
+  for (const f of items) {
+    const n = f.name.toLowerCase();
+    if (n.endsWith(".json")) { try { P = JSON.parse(f.text); } catch (e) { } continue; }
+    let m = n.match(/zaman_serisi_([a-z0-9]+)\.csv$/); if (m) { ts[m[1]] = parseCSV(f.text); continue; }
+    m = n.match(/araclar_([a-z0-9]+)\.csv$/); if (m) vs[m[1]] = parseCSV(f.text);
+  }
+  const order = ["unc", "dlm", "dlmp", "mpc0", "mpc"], strs = order.filter(s => ts[s] && vs[s]);
+  if (!strs.length) throw new Error("zaman_serisi_*.csv ve araclar_*.csv bulunamadı. Exe'de 'Dışa aktar' ile oluşan klasördeki tüm dosyaları birlikte seç.");
+  const T0 = ts[strs[0]];
+  N = T0.length; DT = N > 1 ? T0[1].saat - T0[0].saat : DEF.DT;
+  const ncols = Object.keys(T0[0]).filter(h => /^soket\d+_kW$/.test(h)).length;
+  let sk = typeof P.sockets === "string" ? P.sockets.split(/[,;]/).map(Number).filter(x => x > 0) : [];
+  if (sk.length !== ncols) { sk = Array(ncols).fill(60); for (const r of vs[strs[0]]) if (r.soket > 0) sk[r.soket - 1] = num(r.soket_kw, 60); }
+  SOCK = sk; M = sk.length;
+  const lim = num(P.p_grid_max, 400), ec = num(P.eta_chg, 0.95), th = num(P.soc_th, 0.8), al = num(P.alpha, 12);
+  const evs = vs[strs[0]].map(r => ({ id: r.id, t: r.gelis, cap: r.kapasite, soc: r.soc0, tgt: r.hedef, pveh: r.arac_kw })).sort((a, b) => a.id - b.id);
+  const byId = new Map(evs.map(e => [e.id, e]));
+  const pv = T0.map(r => num(r.pv, 0));
+  const res = {};
+  for (const s of strs) {
+    const rows = ts[s], recs = {};
+    const frames = rows.map(r => ({ grid: num(r.pgrid, 0), pv: num(r.pv, 0), pev: num(r.pev, 0), q: [], s: Array(M).fill(null) }));
+    for (const r of vs[s]) {
+      const e = byId.get(r.id); if (!e) continue;
+      const start = Number.isFinite(r.baslangic) ? r.baslangic : null, sock = r.soket > 0 ? r.soket - 1 : null;
+      recs[r.id] = { e, start, end: r.durum === "tamamlandı" ? r.bitis : null, sock, wait: r.bekleme_dk, extra: r.ek_dk, status: r.durum };
+      if (String(r.durum).startsWith("vazgeçti")) continue;
+      const qs = Math.ceil(e.t / DT - 1e-9), qe = start !== null ? Math.round(start / DT) : Math.round(num(r.bitis, e.t) / DT) + (String(r.durum).startsWith("kuyrukta") ? 1 : 0);
+      for (let k = Math.max(0, qs); k < Math.min(N, qe); k++) frames[k].q.push(r.id);
+      if (start === null || sock === null) continue;
+      const pn = Math.min(SOCK[sock], e.pveh);
+      let soc = e.soc;
+      for (let k = Math.round(start / DT); k < Math.min(N, Math.round(r.bitis / DT)); k++) {
+        const p = num(rows[k]["soket" + (sock + 1) + "_kW"], 0);
+        const ub = Math.min(soc < th ? pn : pn * Math.exp(-al * (soc - th)), Math.max(0, e.tgt - soc) * e.cap / (ec * DT));
+        soc = Math.min(1, soc + ec * DT * p / e.cap);
+        frames[k].s[sock] = { id: r.id, soc, p, ub, cv: soc >= th };
+      }
+    }
+    for (const f of frames) f.q.sort((a, b) => byId.get(a).t - byId.get(b).t);
+    const Rr = Object.values(recs), st = Rr.filter(x => x.start !== null), dn = Rr.filter(x => x.status === "tamamlandı");
+    const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+    const pvE = pv.reduce((a, b) => a + b, 0), used = rows.reduce((a, r) => a + num(r.pv_used, 0), 0);
+    res[s] = {
+      frames, recs, kpi: {
+        peak: Math.max(0, ...frames.map(f => f.grid)), over: frames.filter(f => f.grid > lim + 1e-6).length * DT * 60,
+        wait: mean(st.map(x => num(x.wait, 0))), extra: mean(dn.map(x => num(x.extra, 0))), done: dn.length, n: Rr.length,
+        scr: pvE > 0 ? 100 * used / pvE : 0
+      }
+    };
+  }
+  $("seedl").textContent = `${evs.length} araç (veri)`;
+  mode = "data"; RES = res; STR = strs.map(s => [s, SNAME[s]]); cfg.lim = lim;
+  S = { T: T0.map(r => r.saat), pv, evs, ev: id => byId.get(id), c: cfg };
+  buildStatic();
+  t = Math.min(N - 1, Math.round(8 / DT));
+  for (const id of ["scen", "lim", "pvk", "dem", "newday"]) $(id).closest(".grp").classList.add("off");
+  const days = N * DT / 24;
+  BUS = String(P.arch || "").startsWith("AC") ? "AC bara" : "800 V DC bara";
+  buildStatic();
+  $("desc").textContent = `${BUS === "AC bara" ? "AC baralı" : "Ortak DC baralı"} istasyon (VoltQueue verisi): ${M} soket (${SOCK.join(", ")} kW), şebeke sınırı ${lim} kW, PV ${num(P.pv_kwp, 0)} kWp, ${fmt(days, days % 1 ? 1 : 0)} gün, Δt = ${fmt(DT * 60)} dk.`;
+  const b = $("banner");
+  b.hidden = false; b.classList.remove("err");
+  b.innerHTML = `<span><b>VoltQueue verisi yüklendi:</b> ${evs.length} araç, ${strs.length} strateji (${strs.map(s => SNAME[s]).join(", ")}).</span><button class="btn" id="back">Örnek simülasyona dön</button>`;
+  $("back").addEventListener("click", backToSim);
+  refresh();
+}
+function backToSim() {
+  mode = "sim"; BUS = "800 V DC bara"; DT = DEF.DT; N = DEF.N; SOCK = DEF.SOCK.slice(); M = SOCK.length; STR = SIMSTR.slice();
+  cfg.lim = +$("lim").value;
+  for (const id of ["scen", "lim", "pvk", "dem", "newday"]) $(id).closest(".grp").classList.remove("off");
+  $("banner").hidden = true;
+  $("desc").textContent = "800 V ortak DC bara, 150 kWp PV, 6 soket (4×60 + 2×150 kW). Araçlar gelir, sıraya girer, şarj olur ve ayrılır; şebekeden çekilen güç sınırın altında tutulmaya çalışılır.";
+  buildStatic(); recompute();
+}
+async function tryImport(list) {
+  try { await importFiles(list); }
+  catch (e) { const b = $("banner"); b.hidden = false; b.classList.add("err"); b.textContent = "Yüklenemedi: " + e.message; }
+}
+$("impb").addEventListener("click", () => $("impf").click());
+$("impf").addEventListener("change", () => { if ($("impf").files.length) tryImport($("impf").files); $("impf").value = ""; });
+let dragN = 0;
+document.addEventListener("dragenter", e => { e.preventDefault(); dragN++; document.body.classList.add("drag"); });
+document.addEventListener("dragleave", () => { if (--dragN <= 0) { dragN = 0; document.body.classList.remove("drag"); } });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => { e.preventDefault(); dragN = 0; document.body.classList.remove("drag"); if (e.dataTransfer.files.length) tryImport(e.dataTransfer.files); });
+
+$("cmp").addEventListener("keydown", ev => { const r = ev.target.closest(".row"); if (r && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); setStrat(r.dataset.s); } });
+const sliders = [["lim", "limv", v => `${v} kW`, "lim"], ["pvk", "pvkv", v => `${v} kWp`, "pv"], ["dem", "demv", v => `×${fmt(+v, 1)}`, "dem"]];
+let rt = 0;
+for (const [id, out, f, key] of sliders) {
+  $(out).textContent = f($(id).value);
+  $(id).addEventListener("input", () => { $(out).textContent = f($(id).value); cfg[key] = +$(id).value; clearTimeout(rt); rt = setTimeout(() => { if (mode === "sim") recompute(); }, 120); });
+}
+$("newday").addEventListener("click", () => { if (mode === "sim") { cfg.seed++; recompute(); } });
+$("pp").addEventListener("click", () => { playing = !playing; $("pp").textContent = playing ? "❚❚" : "▶"; last = 0; });
+$("tl").addEventListener("input", () => { t = +$("tl").value; render(true); });
+$("spd").addEventListener("change", () => { spd = +$("spd").value; });
+function loop(ts) {
+  if (playing && S) {
+    if (last) {
+      const prevK = Math.floor(t);
+      t += spd / (DT * 60) * (ts - last) / 1000;
+      if (t >= N) t = 0;
+      if (Math.floor(t) !== prevK) render(Math.floor(t) < prevK);
+    }
+    last = ts;
+  } else last = 0;
+  requestAnimationFrame(loop);
+}
+buildStatic();
+$("pp").textContent = playing ? "❚❚" : "▶";
+recompute();
+if (window.VQ_EMBED) {
+  try { importTexts(Object.entries(window.VQ_EMBED).map(([name, text]) => ({ name, text }))); }
+  catch (e) { const b = $("banner"); b.hidden = false; b.classList.add("err"); b.textContent = "Gömülü veri yüklenemedi: " + e.message; }
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

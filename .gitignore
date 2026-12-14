@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+src/selftest.txt
+.pytest_cache/
+*.exe
